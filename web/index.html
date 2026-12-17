@@ -1,0 +1,1020 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CASC Unpacker</title>
+<link rel="icon" type="image/png" href="lib/logo.png">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10161f;
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; color: #dfe7f2; }
+  #stage { position: fixed; left: 580px; top: 56px; right: 0; bottom: 0; z-index: 1; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  #topbar { position: fixed; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center;
+    gap: 10px; padding: 0 12px; background: rgba(12, 18, 26, .82); border-bottom: 1px solid #22303f;
+    backdrop-filter: blur(6px); font-size: 13px; z-index: 10; }
+  #topbar .title { font-weight: 600; color: #8fd0ff; letter-spacing: .3px; white-space: nowrap; }
+  #topbar .spacer { flex: 1; }
+  #modelName { color: #f0c674; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button, select, input[type=text] { background: #182534; color: #dfe7f2; border: 1px solid #2c4056;
+    border-radius: 6px; padding: 5px 10px; font-size: 13px; font-family: inherit; outline: none; }
+  button:hover { background: #213347; cursor: pointer; }
+  button.primary { background: #1e4a6d; border-color: #2f6f9f; }
+  button.primary:hover { background: #2a5f8a; }
+  label.chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+  #sidebar { position: fixed; left: 10px; top: 56px; width: 250px; bottom: 52px;
+    display: flex; flex-direction: column; gap: 8px; background: rgba(14, 21, 30, .88);
+    border: 1px solid #22303f; border-radius: 10px; padding: 10px; z-index: 10; font-size: 12.5px; }
+  #sidebar h3 { margin: 2px 0 2px; font-size: 12.5px; color: #8fd0ff; font-weight: 600; }
+  #searchRow { display: flex; gap: 6px; }
+  #findInput { flex: 1; min-width: 0; }
+  #results { overflow-y: auto; max-height: 36%; display: none; flex-direction: column; gap: 1px;
+    border-bottom: 1px solid #22303f; padding-bottom: 4px; }
+  #results.on { display: flex; }
+  #tree { overflow: auto; flex: 1; min-height: 60px; }
+  #filelist { position: fixed; left: 270px; top: 56px; width: 300px; bottom: 52px;
+    display: flex; flex-direction: column; background: rgba(14, 21, 30, .88);
+    border: 1px solid #22303f; border-radius: 10px; padding: 8px; z-index: 10; font-size: 12.5px; }
+  #flHead { display: flex; align-items: center; gap: 6px; padding: 2px 4px 6px;
+    border-bottom: 1px solid #22303f; flex: none; }
+  #flTitle { color: #8fd0ff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    max-width: 140px; }
+  #flCount { color: #5d7085; font-size: 11.5px; flex: 1; white-space: nowrap; overflow: hidden; }
+  #flBody { overflow: auto; flex: 1; padding-top: 4px; }
+  .fitem { display: flex; align-items: center; gap: 5px; padding: 3px 5px; border-radius: 4px; cursor: pointer;
+    white-space: nowrap; overflow: hidden; }
+  .fitem:hover { background: #1c2c3d; }
+  .fitem .ico { width: 14px; flex: none; text-align: center; }
+  .fitem .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; color: #b9c7d8; }
+  .fitem.mdx .nm { color: #9fd3a8; }
+  .fitem .sz { color: #5d7085; font-size: 11px; flex: none; }
+  .node { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 4px;
+    cursor: pointer; white-space: nowrap; overflow: hidden; }
+  .node:hover { background: #1c2c3d; }
+  .node .nm { overflow: hidden; text-overflow: ellipsis; }
+  .node.dir .nm { color: #a9c8e6; }
+  .node.file .nm { color: #b9c7d8; }
+  .node.file.mdx .nm { color: #9fd3a8; }
+  .node .caret { width: 12px; color: #5d7a94; flex: none; }
+  .node .sz { color: #5d7085; font-size: 11px; margin-left: 4px; flex: none; }
+  #cascState { color: #7d8fa3; font-size: 11.5px; line-height: 1.5; }
+  #status { position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; max-width: 70vw;
+    background: rgba(12, 18, 26, .82); border: 1px solid #22303f; border-radius: 8px; padding: 6px 14px;
+    font-size: 12px; color: #9fb2c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 10; }
+  #status.err { color: #ff9c8a; border-color: #5c2b26; }
+  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(20, 70, 110, .55); border: 3px dashed #7fd0ff; z-index: 50; font-size: 26px;
+    color: #eaf6ff; text-shadow: 0 2px 8px #000; pointer-events: none; }
+  #drop.on { display: flex; }
+  #hint { position: fixed; right: 14px; bottom: 14px; font-size: 11.5px; color: #5d7085; z-index: 10;
+    text-align: right; line-height: 1.6; }
+  #imgPanel { position: fixed; right: 14px; bottom: 44px; width: 300px; background: rgba(12, 18, 26, .92);
+    border: 1px solid #2c4056; border-radius: 8px; padding: 8px; display: none; z-index: 20; }
+  #imgPanel.on { display: block; }
+  #imgView { max-width: 100%; max-height: 300px; display: block; margin: 0 auto; image-rendering: auto;
+    background: #0b1017; }
+  #imgCap { font-size: 11.5px; color: #7d8fa3; margin-top: 6px; word-break: break-all; }
+  #imgClose { position: absolute; right: 6px; top: 2px; cursor: pointer; color: #7d8fa3; }
+  #imgClose:hover { color: #fff; }
+  #preview { position: fixed; left: 580px; top: 56px; right: 10px; bottom: 52px; display: none;
+    flex-direction: column; background: rgba(12, 18, 26, .97); border: 1px solid #22303f;
+    border-radius: 10px; z-index: 6; overflow: hidden; }
+  #preview.on { display: flex; }
+  #pvHead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #22303f;
+    font-size: 12.5px; flex: none; }
+  #pvTitle { color: #f0c674; font-weight: 600; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; }
+  #pvMeta { color: #7d8fa3; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #pvBody { flex: 1; overflow: auto; padding: 10px; }
+  #pvBody pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: Consolas, monospace;
+    font-size: 12.5px; color: #d5e0ee; }
+  #pvBody .imgwrap { display: flex; align-items: center; justify-content: center; height: 100%; }
+  #pvBody img { max-width: 100%; max-height: 100%; display: block; margin: 0 auto; background: #0b1017; }
+  #pvBody audio { display: block; width: 480px; margin: 40px auto 0; max-width: 90%; }
+  #pvBody video { display: block; max-width: 100%; max-height: 82%; margin: 10px auto; background: #000; }
+  #pvBody .card { color: #9fb2c8; font-size: 13px; line-height: 1.9; padding: 16px 4px; }
+  #pvBody .card b { color: #dfe7f2; }
+  .pvbtn { background: #1e4a6d; border: 1px solid #2f6f9f; color: #dfe7f2; border-radius: 6px;
+    padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .pvbtn:hover { background: #2a5f8a; }
+  #ctxMenu { position: fixed; display: none; min-width: 170px; background: #16222f;
+    border: 1px solid #2c4056; border-radius: 6px; padding: 4px; z-index: 100; font-size: 12.5px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+  .mi { padding: 5px 10px; border-radius: 4px; cursor: pointer; color: #cfdbe8; white-space: nowrap; }
+  .mi:hover { background: #213347; }
+  .msep { height: 1px; background: #22303f; margin: 4px 2px; }
+  #modal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, .55); z-index: 120; }
+  #modal.on { display: flex; }
+  #modalBox { background: #16222f; border: 1px solid #2c4056; border-radius: 10px; padding: 16px 18px;
+    min-width: 360px; max-width: 660px; font-size: 13px; line-height: 1.9; }
+  #modalTitle { color: #8fd0ff; font-weight: 600; margin-bottom: 6px; }
+  #modalBody { color: #cfdbe8; word-break: break-all; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+
+<div id="topbar">
+  <span class="title">CASC Unpacker</span>
+  <span id="modelName">未载入模型</span>
+  <span class="spacer"></span>
+  <select id="animSelect" title="动画"></select>
+  <button id="playBtn" title="播放/暂停">⏸</button>
+  <label>速度 <input id="speed" type="range" min="0.1" max="2" step="0.1" value="1" style="width:80px;vertical-align:middle"></label>
+  <label class="chk"><input id="skelChk" type="checkbox"> 骨骼</label>
+  <label class="chk"><input id="rotChk" type="checkbox"> 自转</label>
+  <button id="resetBtn">重置视角</button>
+  <button id="openBtn" class="primary">打开 MDX…</button>
+  <button id="exportGltfBtn" title="把当前模型导出为 .gltf + .bin + textures 文件夹">导出 glTF…</button>
+  <input id="fileInput" type="file" multiple accept=".mdx,.MDX,.blp,.dds,.png,.tga,.jpg,.jpeg" style="display:none">
+</div>
+
+<aside id="sidebar">
+  <h3>文件夹</h3>
+  <div id="searchRow">
+    <input id="findInput" type="text" placeholder="搜索文件名（如 grunt / footman）">
+    <button id="findBtn">搜索</button>
+  </div>
+  <div id="tree"><div class="node" style="color:#5d7085">载入目录…</div></div>
+  <div id="cascState"></div>
+  <button id="pickInstallBtn" class="pvbtn" style="font-size:11.5px;flex:none">切换魔兽争霸目录…</button>
+</aside>
+
+<aside id="filelist">
+  <div id="flHead">
+    <span id="flTitle">文件</span>
+    <span id="flCount"></span>
+    <button id="flBack" style="display:none">返回</button>
+  </div>
+  <div id="flBody"><div style="color:#5d7085;padding:6px">在左侧点一个文件夹</div></div>
+</aside>
+
+<div id="drop">松开鼠标：载入 .mdx（可同时拖入贴图 .blp/.dds/.png）</div>
+<div id="status">把 .mdx 文件拖进窗口，或从左侧目录树里点一个 .mdx</div>
+<div id="hint">左键旋转 · 右键平移 · 滚轮缩放</div>
+
+<section id="preview">
+  <div id="pvHead">
+    <span id="pvTitle"></span>
+    <span id="pvMeta"></span>
+    <button class="pvbtn" id="pvExport">导出…</button>
+    <button class="pvbtn" id="pvOpen">用默认程序打开</button>
+    <button class="pvbtn" id="pvOpenAs">选择程序…</button>
+    <button class="pvbtn" id="pvClose">关闭</button>
+  </div>
+  <div id="pvBody"></div>
+</section>
+
+<div id="ctxMenu"></div>
+<div id="modal"><div id="modalBox">
+  <div id="modalTitle"></div>
+  <div id="modalBody"></div>
+  <div style="text-align:right;margin-top:10px"><button class="pvbtn" id="modalClose">关闭</button></div>
+</div></div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="lib/OrbitControls.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('c');
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x10161f);
+
+  var camera = new THREE.PerspectiveCamera(40, 1, 0.01, 2000);
+  camera.position.set(2.2, 1.6, 3.2);
+
+  var controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.autoRotateSpeed = 1.6;
+
+  scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x2a2f3a, 1.0));
+  var dl = new THREE.DirectionalLight(0xffffff, 1.35);
+  dl.position.set(3, 6, 4);
+  scene.add(dl);
+  var dl2 = new THREE.DirectionalLight(0x88aaff, 0.45);
+  dl2.position.set(-4, 2, -3);
+  scene.add(dl2);
+
+  var grid = new THREE.GridHelper(6, 24, 0x2a3a4d, 0x1c2836);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.7;
+  scene.add(grid);
+
+  // ------------------------------------------------------------ state
+  var modelRoot = null, mixer = null, animations = [], currentAction = null;
+  var skeletonHelper = null, lastMdxBytes = null, lastMdxName = null;
+  var currentModelRel = null, currentPreviewRel = null;
+  var playing = true;
+  var clock = new THREE.Clock();
+  var PALETTE = [0x8fa3b8, 0xb89a7a, 0x7fa88f, 0xa98fc4, 0xc7b26a, 0x7fa0c0, 0xb88f8f, 0x8fb8b8];
+  var IMG_EXT = { '.blp': 1, '.dds': 1, '.tga': 1, '.png': 1, '.jpg': 1, '.jpeg': 1 };
+
+  var elName = document.getElementById('modelName');
+  var elAnim = document.getElementById('animSelect');
+  var elPlay = document.getElementById('playBtn');
+  var elSpeed = document.getElementById('speed');
+  var elSkel = document.getElementById('skelChk');
+  var elRot = document.getElementById('rotChk');
+  var elStatus = document.getElementById('status');
+  var elDrop = document.getElementById('drop');
+  var elTree = document.getElementById('tree');
+  var flTitle = document.getElementById('flTitle');
+  var flCount = document.getElementById('flCount');
+  var flBody = document.getElementById('flBody');
+  var flBack = document.getElementById('flBack');
+  var stageEl = document.getElementById('stage');
+  var currentDir = '';
+  var elCasc = document.getElementById('cascState');
+  var elFind = document.getElementById('findInput');
+
+  var KIND_ICON = { model: '◆', image: '▣', audio: '♪', video: '▶', text: '≡', other: '•', dir: '▸' };
+  var KIND_COLOR = { model: '#7fd8a0', image: '#8fc8ff', audio: '#f0c674', video: '#ff9c8a',
+                     text: '#b9c7d8', other: '#7d8fa3', dir: '#a9c8e6' };
+
+  function setStatus(text, isErr) {
+    elStatus.textContent = text;
+    elStatus.className = isErr ? 'err' : '';
+  }
+
+  // ------------------------------------------------------------ resize
+  function resize() {
+    var w = stageEl.clientWidth || 1, h = stageEl.clientHeight || 1;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------------------------------------------------------- dispose
+  function disposeModel() {
+    if (skeletonHelper) { scene.remove(skeletonHelper); skeletonHelper = null; }
+    if (modelRoot) {
+      scene.remove(modelRoot);
+      modelRoot.traverse(function (o) {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          var ms = Array.isArray(o.material) ? o.material : [o.material];
+          ms.forEach(function (m) {
+            if (m.map) m.map.dispose();
+            m.dispose();
+          });
+        }
+      });
+    }
+    modelRoot = null;
+    if (mixer) { mixer.stopAllAction(); mixer = null; }
+    animations = [];
+    currentAction = null;
+    elAnim.innerHTML = '';
+  }
+
+  function fitCamera() {
+    var box = new THREE.Box3().setFromObject(modelRoot);
+    if (box.isEmpty()) return;
+    var size = new THREE.Vector3(), center = new THREE.Vector3();
+    box.getSize(size); box.getCenter(center);
+    var d = Math.max(size.x, size.y, size.z) * 1.8 + 0.05;
+    controls.target.copy(center);
+    camera.position.copy(center).add(new THREE.Vector3(d * 0.55, d * 0.42, d * 0.85));
+    camera.near = Math.max(d / 2000, 0.001);
+    camera.far = d * 40;
+    camera.updateProjectionMatrix();
+    controls.update();
+    grid.position.y = box.min.y;
+    var s = Math.max(size.x, size.z, 0.2) / 4;
+    grid.scale.set(s, 1, s);
+  }
+
+  function loadGlb(buffer, name, report) {
+    var loader = new THREE.GLTFLoader();
+    loader.parse(buffer, '', function (gltf) {
+      disposeModel();
+      hidePreview();
+      modelRoot = gltf.scene;
+      scene.add(modelRoot);
+
+      var mi = 0;
+      modelRoot.traverse(function (o) {
+        if (o.isMesh) {
+          var m = o.material;
+          if (m) {
+            if (!m.map) { m.color.setHex(PALETTE[mi % PALETTE.length]); mi++; }
+            m.side = THREE.DoubleSide;
+            m.needsUpdate = true;
+          }
+        }
+      });
+
+      animations = gltf.animations || [];
+      elAnim.innerHTML = '';
+      animations.forEach(function (clip, i) {
+        var opt = document.createElement('option');
+        opt.value = i; opt.textContent = clip.name + '  (' + clip.duration.toFixed(2) + 's)';
+        elAnim.appendChild(opt);
+      });
+      var pick = animations.findIndex(function (c) { return /^stand$/i.test(c.name); });
+      if (pick < 0) pick = 0;
+      if (animations.length) {
+        elAnim.value = String(pick);
+        playAnimation(pick);
+      } else {
+        elAnim.disabled = true;
+      }
+      elAnim.disabled = !animations.length;
+
+      if (elSkel.checked) toggleSkeleton(true);
+      fitCamera();
+
+      elName.textContent = name;
+      var parts = [];
+      if (report) {
+        parts.push('nodes ' + (report.nodes || 0));
+        parts.push('primitives ' + (report.primitives || 0));
+        parts.push('animations ' + (report.animations || 0));
+        if (report.dropped_geosets && report.dropped_geosets.length)
+          parts.push('dropped ' + report.dropped_geosets.length + ' geoset(s)');
+        if (report.notes && report.notes.length) parts.push(report.notes.join('; '));
+      }
+      setStatus(name + ' — ' + parts.join(' · '));
+    }, function (err) {
+      setStatus('glTF 解析失败: ' + err, true);
+    });
+  }
+
+  function playAnimation(index) {
+    if (!mixer) mixer = new THREE.AnimationMixer(modelRoot);
+    if (currentAction) currentAction.stop();
+    var clip = animations[index];
+    if (!clip) return;
+    currentAction = mixer.clipAction(clip);
+    currentAction.reset();
+    currentAction.setLoop(THREE.LoopRepeat, Infinity);
+    currentAction.play();
+    playing = true;
+    elPlay.textContent = '⏸';
+  }
+
+  function toggleSkeleton(on) {
+    if (skeletonHelper) { scene.remove(skeletonHelper); skeletonHelper = null; }
+    if (on && modelRoot) {
+      skeletonHelper = new THREE.SkeletonHelper(modelRoot);
+      skeletonHelper.material.depthTest = false;
+      skeletonHelper.material.transparent = true;
+      skeletonHelper.material.opacity = 0.8;
+      scene.add(skeletonHelper);
+    }
+  }
+
+  // ------------------------------------------------------------ UI wiring
+  elAnim.addEventListener('change', function () { playAnimation(parseInt(elAnim.value, 10) || 0); });
+  elPlay.addEventListener('click', function () {
+    playing = !playing;
+    elPlay.textContent = playing ? '⏸' : '▶';
+  });
+  elSpeed.addEventListener('input', function () {
+    if (mixer) mixer.timeScale = parseFloat(elSpeed.value) || 1;
+  });
+  elSkel.addEventListener('change', function () { toggleSkeleton(elSkel.checked); });
+  elRot.addEventListener('change', function () { controls.autoRotate = elRot.checked; });
+  document.getElementById('resetBtn').addEventListener('click', function () { if (modelRoot) fitCamera(); });
+
+  var fileInput = document.getElementById('fileInput');
+  document.getElementById('openBtn').addEventListener('click', function () { fileInput.click(); });
+  document.getElementById('exportGltfBtn').addEventListener('click', function () {
+    if (!currentModelRel && !lastMdxBytes) { setStatus('先打开一个 .mdx 模型', true); return; }
+    exportGltf(currentModelRel || null);
+  });
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files && fileInput.files.length) handleFiles(fileInput.files);
+    fileInput.value = '';
+  });
+
+  // ------------------------------------------------------------ drag/drop
+  var dragDepth = 0;
+  window.addEventListener('dragenter', function (e) { e.preventDefault(); dragDepth++; elDrop.classList.add('on'); });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  window.addEventListener('dragleave', function (e) { e.preventDefault(); dragDepth--; if (dragDepth <= 0) { dragDepth = 0; elDrop.classList.remove('on'); } });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault();
+    dragDepth = 0; elDrop.classList.remove('on');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+  });
+
+  async function handleFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList);
+    var mdx = null, tex = [];
+    files.forEach(function (f) {
+      if (/\.mdx$/i.test(f.name)) { if (!mdx) mdx = f; }
+      else if (/\.(blp|dds|png|tga|jpg|jpeg)$/i.test(f.name)) tex.push(f);
+    });
+    for (var i = 0; i < tex.length; i++) {
+      var buf = await tex[i].arrayBuffer();
+      await fetch('/api/texture?name=' + encodeURIComponent(tex[i].name), { method: 'POST', body: buf });
+    }
+    if (mdx) {
+      lastMdxBytes = await mdx.arrayBuffer();
+      lastMdxName = mdx.name;
+      await convertAndLoad(lastMdxBytes, lastMdxName);
+    } else if (tex.length && lastMdxBytes) {
+      await convertAndLoad(lastMdxBytes, lastMdxName);   // re-apply with the new textures
+    } else if (tex.length) {
+      setStatus('已载入贴图 ' + tex.length + ' 个，再拖入对应的 .mdx 即可');
+    }
+  }
+
+  async function convertAndLoad(buf, name) {
+    setStatus('正在转换 ' + name + ' …');
+    try {
+      var res = await fetch('/api/convert?name=' + encodeURIComponent(name), { method: 'POST', body: buf });
+      if (!res.ok) {
+        var j = {};
+        try { j = await res.json(); } catch (e) {}
+        setStatus('转换失败: ' + (j.error || ('HTTP ' + res.status)), true);
+        return;
+      }
+      var glb = await res.arrayBuffer();
+      var report = {};
+      try { report = JSON.parse(decodeURIComponent(res.headers.get('X-Report') || '%7B%7D')); } catch (e) {}
+      currentModelRel = null;
+      loadGlb(glb, name, report);
+    } catch (e) {
+      setStatus('转换失败: ' + e, true);
+    }
+  }
+
+  async function convertPath(rel) {
+    setStatus('正在读取 ' + rel + ' …');
+    try {
+      var res = await fetch('/api/convert_file?path=' + encodeURIComponent(rel), { method: 'POST' });
+      if (!res.ok) {
+        var j = {};
+        try { j = await res.json(); } catch (e) {}
+        if (j.no_geometry) { showModelCard(rel, j); return; }
+        setStatus('读取失败: ' + (j.error || ('HTTP ' + res.status)), true);
+        return;
+      }
+      var glb = await res.arrayBuffer();
+      var report = {};
+      try { report = JSON.parse(decodeURIComponent(res.headers.get('X-Report') || '%7B%7D')); } catch (e) {}
+      currentModelRel = rel;
+      loadGlb(glb, rel.split('/').pop(), report);
+    } catch (e) {
+      setStatus('读取失败: ' + e, true);
+    }
+  }
+
+  // ------------------------------------------------------------ sidebar tree
+  function fmtSize(n) {
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+
+  function onFileRowClick(rel, name, ext) {
+    if (ext === '.mdx') { convertPath(rel); }
+    else { openPreview(rel); }
+  }
+
+  // ------------------------------------------------------- preview panel
+  var previewEl = document.getElementById('preview');
+  var pvTitle = document.getElementById('pvTitle');
+  var pvMeta = document.getElementById('pvMeta');
+  var pvBody = document.getElementById('pvBody');
+
+  function hidePreview() {
+    previewEl.className = '';
+    pvBody.innerHTML = '';
+    currentPreviewRel = null;
+  }
+  document.getElementById('pvClose').addEventListener('click', hidePreview);
+  document.getElementById('pvExport').addEventListener('click', function () {
+    if (currentPreviewRel) exportFile(currentPreviewRel);
+  });
+  document.getElementById('pvOpen').addEventListener('click', function () {
+    if (currentPreviewRel) openExternal(currentPreviewRel, 'default');
+  });
+  document.getElementById('pvOpenAs').addEventListener('click', function () {
+    if (currentPreviewRel) openExternal(currentPreviewRel, 'choose');
+  });
+  pvBody.addEventListener('contextmenu', function (ev) {
+    if (!currentPreviewRel) return;
+    showCtx(ev, currentPreviewRel, false, ('.' + currentPreviewRel.split('.').pop()).toLowerCase());
+  });
+  pvBody.addEventListener('mousedown', function (ev) {
+    if (ev.button === 2 && currentPreviewRel) {
+      showCtx(ev, currentPreviewRel, false, ('.' + currentPreviewRel.split('.').pop()).toLowerCase());
+    }
+  });
+
+  function el(tag, cls, text) {
+    var d = document.createElement(tag);
+    if (cls) d.className = cls;
+    if (text != null) d.textContent = text;
+    return d;
+  }
+
+  function otherCard(info) {
+    pvBody.innerHTML = '';
+    var c = el('div', 'card');
+    c.appendChild(el('b', '', info.name));
+    c.appendChild(document.createElement('br'));
+    c.appendChild(document.createTextNode('大小：' + fmtSize(info.size) + '（' + info.size.toLocaleString() + ' 字节）'));
+    c.appendChild(document.createElement('br'));
+    c.appendChild(document.createTextNode('类型：' + (info.ext || '无扩展名')));
+    c.appendChild(document.createElement('br'));
+    c.appendChild(document.createTextNode('修改时间：' + new Date(info.mtime * 1000).toLocaleString()));
+    c.appendChild(document.createElement('br'));
+    c.appendChild(document.createTextNode('这种格式没法在窗口里预览，可以交给外部程序打开：'));
+    c.appendChild(document.createElement('br'));
+    var b1 = el('button', 'pvbtn', '用默认程序打开');
+    b1.onclick = function () { openExternal(info.rel, 'default'); };
+    var b2 = el('button', 'pvbtn', '选择程序打开…');
+    b2.style.marginLeft = '8px';
+    b2.onclick = function () { openExternal(info.rel, 'choose'); };
+    c.appendChild(b1);
+    c.appendChild(b2);
+    pvBody.appendChild(c);
+  }
+
+  // A model with no geosets (lights / particles / camera only) -> info card instead of an error.
+  function showModelCard(rel, j) {
+    var s = j.summary || {};
+    currentPreviewRel = rel;
+    pvTitle.textContent = s.name || rel.split('/').pop();
+    pvMeta.textContent = '无网格模型 · ' + (j.error || '');
+    pvBody.innerHTML = '';
+    var c = el('div', 'card');
+    c.appendChild(el('b', '', s.name || rel.split('/').pop()));
+    c.appendChild(document.createElement('br'));
+    c.appendChild(document.createTextNode(j.error || '这个模型没有网格几何体'));
+    c.appendChild(document.createElement('br'));
+    c.appendChild(document.createElement('br'));
+    var rows = [];
+    if (s.sequences && s.sequences.length)
+      rows.push(['动画序列 (' + s.sequences.length + ')', s.sequences.map(function (q) { return q.name; }).join('、')]);
+    if (s.bones) rows.push(['骨骼', String(s.bones)]);
+    if (s.helpers) rows.push(['辅助节点', String(s.helpers)]);
+    if (s.attachments && s.attachments.length) rows.push(['挂点', s.attachments.join('、')]);
+    if (s.lights) rows.push(['灯光', String(s.lights)]);
+    if (s.particles) rows.push(['粒子发射器', String(s.particles)]);
+    if (s.cameras) rows.push(['镜头', String(s.cameras)]);
+    if (s.textures && s.textures.length) rows.push(['贴图', s.textures.join('、')]);
+    if (s.version) rows.push(['MDX 版本', String(s.version)]);
+    rows.forEach(function (p) {
+      var d = document.createElement('div');
+      d.appendChild(el('b', '', p[0] + '：'));
+      d.appendChild(document.createTextNode(p[1]));
+      c.appendChild(d);
+    });
+    c.appendChild(document.createElement('br'));
+    var b1 = el('button', 'pvbtn', '用默认程序打开');
+    b1.onclick = function () { openExternal(rel, 'default'); };
+    var b2 = el('button', 'pvbtn', '选择程序打开…');
+    b2.style.marginLeft = '8px';
+    b2.onclick = function () { openExternal(rel, 'choose'); };
+    c.appendChild(b1);
+    c.appendChild(b2);
+    pvBody.appendChild(c);
+    previewEl.className = 'on';
+    setStatus((s.name || rel.split('/').pop()) + ' — ' + (j.error || '没有网格'));
+  }
+
+  async function openPreview(rel) {
+    setStatus('正在读取 ' + rel + ' …');
+    var info;
+    try {
+      info = await (await fetch('/api/info?path=' + encodeURIComponent(rel))).json();
+    } catch (e) { setStatus('读取失败: ' + e, true); return; }
+    if (info.error) { setStatus(info.error, true); return; }
+    currentPreviewRel = rel;
+    pvTitle.textContent = info.name;
+    pvMeta.textContent = fmtSize(info.size) + ' · ' + (info.ext || '') + ' · ' + info.kind;
+    pvBody.innerHTML = '';
+    previewEl.className = 'on';
+
+    if (info.kind === 'text') {
+      try {
+        var j = await (await fetch('/api/text?path=' + encodeURIComponent(rel))).json();
+        if (j.error) { setStatus(j.error, true); return; }
+        pvBody.appendChild(el('pre', '', j.text));
+        pvMeta.textContent = '文本 · ' + fmtSize(info.size) + ' · ' + j.encoding + (j.truncated ? ' · 已截断' : '');
+      } catch (e) { setStatus('读取失败: ' + e, true); }
+    } else if (info.kind === 'image') {
+      var wrap = el('div', 'imgwrap');
+      var im = document.createElement('img');
+      im.src = '/api/image?path=' + encodeURIComponent(rel);
+      im.onerror = function () { otherCard(info); };
+      wrap.appendChild(im);
+      pvBody.appendChild(wrap);
+    } else if (info.kind === 'audio') {
+      var au = document.createElement('audio');
+      au.controls = true; au.autoplay = true;
+      au.src = '/api/raw?path=' + encodeURIComponent(rel);
+      au.onerror = function () { otherCard(info); };
+      pvBody.appendChild(au);
+    } else if (info.kind === 'video') {
+      var vd = document.createElement('video');
+      vd.controls = true; vd.autoplay = true;
+      vd.src = '/api/raw?path=' + encodeURIComponent(rel);
+      vd.onerror = function () { otherCard(info); };
+      pvBody.appendChild(vd);
+    } else {
+      otherCard(info);
+    }
+    setStatus(info.name + ' · ' + fmtSize(info.size) + ' · ' + info.kind);
+  }
+
+  // ------------------------------------------------------- context menu
+  var ctxMenu = document.getElementById('ctxMenu');
+  function ctxHide() { ctxMenu.style.display = 'none'; }
+  window.addEventListener('click', ctxHide);
+  window.addEventListener('mousedown', function (ev) { if (ev.button === 2) ctxHide(); }, true);
+
+  function ctxAdd(label, fn) {
+    var d = el('div', 'mi', label);
+    d.addEventListener('click', function (ev) { ev.stopPropagation(); ctxHide(); fn(); });
+    ctxMenu.appendChild(d);
+  }
+
+  function showCtx(ev, rel, isDir, ext) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    ctxMenu.innerHTML = '';
+    ctxMenu.style.display = 'block';
+    ctxMenu.style.left = Math.min(ev.clientX, window.innerWidth - 210) + 'px';
+    ctxMenu.style.top = Math.min(ev.clientY, window.innerHeight - 270) + 'px';
+    ctxAdd('查看大小 / 属性', function () { showInfo(rel); });
+    ctxAdd('复制路径', function () { copyPath(rel); });
+    if (!isDir) {
+      ctxAdd('复制文件', function () { copyFile(rel); });
+      ctxAdd('导出…', function () { exportFile(rel); });
+      ctxMenu.appendChild(el('div', 'msep'));
+      if (ext === '.mdx') {
+        ctxAdd('预览模型', function () { convertPath(rel); });
+        ctxAdd('导出 glTF 文件夹…', function () { exportGltf(rel); });
+      } else {
+        ctxAdd('预览', function () { openPreview(rel); });
+      }
+      ctxMenu.appendChild(el('div', 'msep'));
+      ctxAdd('用默认程序打开', function () { openExternal(rel, 'default'); });
+      ctxAdd('选择程序打开…', function () { openExternal(rel, 'choose'); });
+    }
+  }
+
+  async function fetchInfo(rel) {
+    try { return await (await fetch('/api/info?path=' + encodeURIComponent(rel))).json(); }
+    catch (e) { return { error: String(e) }; }
+  }
+
+  var modalEl = document.getElementById('modal');
+  var modalTitle = document.getElementById('modalTitle');
+  var modalBody = document.getElementById('modalBody');
+  document.getElementById('modalClose').addEventListener('click', function () { modalEl.className = ''; });
+  modalEl.addEventListener('click', function (ev) { if (ev.target === modalEl) modalEl.className = ''; });
+
+  async function showInfo(rel) {
+    var info = await fetchInfo(rel);
+    if (info.error) { setStatus(info.error, true); return; }
+    modalTitle.textContent = '属性 — ' + info.name;
+    modalBody.innerHTML = '';
+    var rows = [
+      ['路径', info.full],
+      ['类型', info.dir ? '文件夹' : ((info.ext || '无扩展名') + '  [' + info.kind + ']')]
+    ];
+    if (info.dir) rows.push(['子项', (info.items || 0) + ' 项']);
+    else rows.push(['大小', fmtSize(info.size) + '（' + info.size.toLocaleString() + ' 字节）']);
+    rows.push(['修改时间', new Date(info.mtime * 1000).toLocaleString()]);
+    rows.forEach(function (p) {
+      var d = document.createElement('div');
+      d.appendChild(el('b', '', p[0] + '：'));
+      d.appendChild(document.createTextNode(p[1]));
+      modalBody.appendChild(d);
+    });
+    modalEl.className = 'on';
+  }
+
+  async function copyPath(rel) {
+    var info = await fetchInfo(rel);
+    var text = info.full || rel;
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus('已复制路径：' + text);
+    } catch (e) { setStatus('复制失败：' + e, true); }
+  }
+
+  async function copyFile(rel) {
+    try {
+      var j = await (await fetch('/api/clipboard?path=' + encodeURIComponent(rel), { method: 'POST' })).json();
+      setStatus(j.ok ? '已复制文件，可在文件资源管理器中粘贴' : '复制文件失败', !j.ok);
+    } catch (e) { setStatus('复制失败：' + e, true); }
+  }
+
+  async function exportFile(rel) {
+    setStatus('正在导出…');
+    try {
+      var j = await (await fetch('/api/export?path=' + encodeURIComponent(rel), { method: 'POST' })).json();
+      if (j.ok) setStatus('已导出到：' + j.dest);
+      else if (j.cancelled) setStatus('已取消导出');
+      else setStatus('导出失败：' + (j.error || ''), true);
+    } catch (e) { setStatus('导出失败：' + e, true); }
+  }
+
+  async function exportGltf(rel) {
+    setStatus('正在导出 glTF 文件夹…');
+    try {
+      var url = '/api/export_gltf';
+      var opts = { method: 'POST' };
+      if (rel) url += '?path=' + encodeURIComponent(rel);
+      else if (lastMdxBytes) { url += '?name=' + encodeURIComponent(lastMdxName || 'model.mdx'); opts.body = lastMdxBytes; }
+      var j = await (await fetch(url, opts)).json();
+      if (j.ok) setStatus('已导出 glTF：' + j.dest);
+      else if (j.cancelled) setStatus('已取消导出');
+      else setStatus('导出失败：' + (j.error || ''), true);
+    } catch (e) { setStatus('导出失败：' + e, true); }
+  }
+
+  async function openExternal(rel, mode) {
+    try {
+      var j = await (await fetch('/api/open?path=' + encodeURIComponent(rel) + '&mode=' + mode, { method: 'POST' })).json();
+      if (j.error) setStatus(j.error, true);
+    } catch (e) { setStatus(String(e), true); }
+  }
+
+  function makeNode(kind, name, rel, depth, size, ext) {
+    var row = document.createElement('div');
+    row.className = 'node ' + kind + (kind === 'file' && ext === '.mdx' ? ' mdx' : '');
+    row.style.paddingLeft = (depth * 12 + 4) + 'px';
+    row.title = rel;
+    var caret = document.createElement('span');
+    caret.className = 'caret';
+    caret.textContent = kind === 'dir' ? '▸' : '';
+    var nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = name;
+    row.appendChild(caret);
+    row.appendChild(nm);
+    if (kind === 'file' && size != null) {
+      var sz = document.createElement('span');
+      sz.className = 'sz';
+      sz.textContent = fmtSize(size);
+      row.appendChild(sz);
+    }
+    return row;
+  }
+
+  async function selectFolder(rel) {
+    currentDir = rel;
+    flBack.style.display = 'none';
+    var res = await fetch('/api/tree?path=' + encodeURIComponent(rel));
+    if (!res.ok) { setStatus('无法读取目录: ' + rel, true); return; }
+    var j = await res.json();
+    flTitle.textContent = rel ? rel.split('/').pop() : '根目录';
+    flTitle.title = rel || '';
+    var files = j.files || [];
+    flCount.textContent = files.length + ' 个文件';
+    renderFileRows(files.map(function (f) {
+      return { rel: rel ? rel + '/' + f.name : f.name, name: f.name, size: f.size, ext: f.ext, kind: f.kind };
+    }), rel ? '（这个文件夹里没有文件）' : '（根目录没有文件）');
+  }
+
+  function fileRow(it) {
+    var row = document.createElement('div');
+    row.className = 'fitem' + (it.ext === '.mdx' ? ' mdx' : '');
+    row.title = it.rel;
+    var ico = document.createElement('span');
+    ico.className = 'ico';
+    ico.textContent = KIND_ICON[it.kind] || '•';
+    ico.style.color = KIND_COLOR[it.kind] || '#7d8fa3';
+    var nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = it.name;
+    row.appendChild(ico);
+    row.appendChild(nm);
+    if (it.size != null) {
+      var sz = document.createElement('span');
+      sz.className = 'sz';
+      sz.textContent = fmtSize(it.size);
+      row.appendChild(sz);
+    }
+    row.addEventListener('click', function () { onFileRowClick(it.rel, it.name, it.ext); });
+    row.addEventListener('contextmenu', function (ev) { showCtx(ev, it.rel, false, it.ext); });
+    row.addEventListener('mousedown', function (ev) { if (ev.button === 2) showCtx(ev, it.rel, false, it.ext); });
+    return row;
+  }
+
+  function renderFileRows(items, emptyText) {
+    flBody.innerHTML = '';
+    if (!items.length) {
+      var d = document.createElement('div');
+      d.style.color = '#5d7085';
+      d.style.padding = '6px';
+      d.textContent = emptyText || '（没有文件）';
+      flBody.appendChild(d);
+      return;
+    }
+    items.forEach(function (it) { flBody.appendChild(fileRow(it)); });
+  }
+
+  async function expandDir(row, kids, rel, depth) {
+    selectFolder(rel);
+    if (kids.dataset.loaded === '1') {
+      var open = kids.style.display !== 'none';
+      kids.style.display = open ? 'none' : '';
+      row.querySelector('.caret').textContent = open ? '▸' : '▾';
+      return;
+    }
+    kids.dataset.loaded = '1';
+    var res = await fetch('/api/tree?path=' + encodeURIComponent(rel));
+    if (!res.ok) { setStatus('无法读取目录: ' + rel, true); return; }
+    var j = await res.json();
+    kids.innerHTML = '';
+    (j.dirs || []).forEach(function (d) {
+      var path = rel ? rel + '/' + d : d;
+      var r = makeNode('dir', d, path, depth + 1);
+      var k = document.createElement('div');
+      k.style.display = 'none';
+      r.addEventListener('click', function (ev) { ev.stopPropagation(); expandDir(r, k, path, depth + 1); });
+      r.addEventListener('contextmenu', function (ev) { showCtx(ev, path, true, ''); });
+      r.addEventListener('mousedown', function (ev) { if (ev.button === 2) showCtx(ev, path, true, ''); });
+      kids.appendChild(r);
+      kids.appendChild(k);
+    });
+    kids.style.display = '';
+    row.querySelector('.caret').textContent = '▾';
+  }
+
+  async function initTree() {
+    elTree.innerHTML = '';
+    var res = await fetch('/api/tree?path=');
+    if (!res.ok) { elTree.innerHTML = '<div style="color:#7d8fa3">CASC 不可用</div>'; return; }
+    var j = await res.json();
+    var first = null;
+    (j.dirs || []).forEach(function (d) {
+      var r = makeNode('dir', d, d, 0);
+      var k = document.createElement('div');
+      k.style.display = 'none';
+      r.addEventListener('click', function () { expandDir(r, k, d, 0); });
+      r.addEventListener('contextmenu', function (ev) { showCtx(ev, d, true, ''); });
+      r.addEventListener('mousedown', function (ev) { if (ev.button === 2) showCtx(ev, d, true, ''); });
+      elTree.appendChild(r);
+      elTree.appendChild(k);
+      if (!first) first = [r, k, d];
+    });
+    if (first) expandDir(first[0], first[1], first[2], 0);
+  }
+
+  // ------------------------------------------------------------ find
+  async function doFind() {
+    var q = elFind.value.trim();
+    if (!q) { flBack.style.display = 'none'; selectFolder(currentDir); return; }
+    var res = await fetch('/api/find?q=' + encodeURIComponent(q) + '&limit=200');
+    if (!res.ok) { setStatus('搜索失败', true); return; }
+    var j = await res.json();
+    var items = (j.items || []).map(function (it) {
+      return { rel: it.rel, name: it.rel.split('/').pop(), size: it.size, ext: it.ext, kind: it.kind };
+    });
+    flTitle.textContent = '搜索：' + q;
+    flTitle.title = q;
+    flCount.textContent = items.length + ' 个结果';
+    flBack.style.display = '';
+    renderFileRows(items, '（没有匹配的文件）');
+    if (!items.length) setStatus('没有匹配的文件');
+  }
+  document.getElementById('findBtn').addEventListener('click', doFind);
+  elFind.addEventListener('keydown', function (e) { if (e.key === 'Enter') doFind(); });
+  flBack.addEventListener('click', function () {
+    elFind.value = '';
+    flBack.style.display = 'none';
+    selectFolder(currentDir);
+  });
+
+  // ------------------------------------------------------------ boot
+  // ------------------------------------------------------ remote control
+  function handleRemote(cmd) {
+    if (!cmd || !cmd.action) return;
+    var a = cmd.action;
+    if (a === 'show' && cmd.path) {
+      var ext = ('.' + String(cmd.path).split('.').pop()).toLowerCase();
+      if (ext === '.mdx') convertPath(cmd.path); else openPreview(cmd.path);
+    } else if (a === 'folder') {
+      selectFolder(cmd.path || '');
+    } else if (a === 'animation') {
+      if (!animations.length) return;
+      var idx = -1;
+      if (typeof cmd.value === 'number') idx = cmd.value;
+      else if (typeof cmd.value === 'string') {
+        var v = cmd.value.trim().toLowerCase();
+        idx = animations.findIndex(function (c) { return c.name.toLowerCase() === v; });
+        if (idx < 0) idx = animations.findIndex(function (c) { return c.name.toLowerCase().indexOf(v) >= 0; });
+      }
+      if (idx >= 0) { elAnim.value = String(idx); playAnimation(idx); }
+    } else if (a === 'play') {
+      playing = true; elPlay.textContent = '⏸';
+    } else if (a === 'pause') {
+      playing = false; elPlay.textContent = '▶';
+    } else if (a === 'speed' && cmd.value != null) {
+      elSpeed.value = cmd.value;
+      if (mixer) mixer.timeScale = parseFloat(cmd.value) || 1;
+    } else if (a === 'reset') {
+      if (modelRoot) fitCamera();
+    } else if (a === 'skeleton') {
+      elSkel.checked = !!cmd.value;
+      toggleSkeleton(elSkel.checked);
+    } else if (a === 'rotate') {
+      elRot.checked = !!cmd.value;
+      controls.autoRotate = !!cmd.value;
+    } else if (a === 'close_preview') {
+      hidePreview();
+    }
+  }
+
+  async function pollRemote() {
+    try {
+      var res = await fetch('/api/remote/poll');
+      if (!res.ok) return;
+      var j = await res.json();
+      (j.commands || []).forEach(handleRemote);
+    } catch (e) {}
+  }
+  setInterval(pollRemote, 700);
+
+  async function refreshHealth() {
+    try {
+      var h = await (await fetch('/api/health')).json();
+      var parts = [];
+      if (h.casc) parts.push('CASC 已连接（' + h.files + ' 文件）');
+      if (h.source && h.source.count) parts.push('直读：' + h.source.count.toLocaleString() + ' 文件 / ' + h.source.gb + ' GB');
+      else if (h.casc) parts.push('直读：载入索引…');
+      elCasc.textContent = parts.join(' · ');
+      elCasc.onclick = null;
+      if (!h.casc) {
+        elCasc.textContent = '还没有连接魔兽争霸目录 —— 点这里选择…';
+        elCasc.style.cursor = 'pointer';
+        elCasc.style.color = '#f0c674';
+        elCasc.onclick = pickInstall;
+        return;
+      }
+      elCasc.style.color = '';
+      if (!(h.source && h.source.count)) setTimeout(refreshHealth, 3000);
+    } catch (e) { elCasc.textContent = '无法连接本地服务'; }
+  }
+
+  async function pickInstall() {
+    setStatus('请在弹出的窗口里选择 Warcraft III 安装目录（含 .build.info 的文件夹）…');
+    try {
+      var res = await fetch('/api/pick_install', { method: 'POST' });
+      var j = await res.json();
+      if (j.ok) {
+        setStatus('已连接：' + j.install + '（' + j.files.toLocaleString() + ' 文件）');
+        initTree();
+        refreshHealth();
+      } else if (j.cancelled) {
+        setStatus('已取消选择目录');
+      } else {
+        setStatus('目录无效：' + (j.error || ''), true);
+      }
+    } catch (e) { setStatus('选择目录失败：' + e, true); }
+  }
+  document.getElementById('pickInstallBtn').addEventListener('click', pickInstall);
+
+  async function boot() {
+    refreshHealth();
+    initTree();
+
+    try {
+      var r = await fetch('/api/initial');
+      if (r.status === 200) {
+        var glb = await r.arrayBuffer();
+        var report = {};
+        try { report = JSON.parse(decodeURIComponent(r.headers.get('X-Report') || '%7B%7D')); } catch (e) {}
+        var nm = decodeURIComponent(r.headers.get('X-Model-Name') || 'model.mdx');
+        loadGlb(glb, nm, report);
+      }
+    } catch (e) {}
+  }
+  boot();
+
+  // ------------------------------------------------------------ loop
+  function tick() {
+    requestAnimationFrame(tick);
+    var dt = clock.getDelta();
+    if (mixer && playing) mixer.update(dt);
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
