@@ -27,14 +27,16 @@ C:\Users\25654\Desktop\CASC\mcp\
 或者 `command`: `C:\\Users\\25654\\Desktop\\CASC\\mcp\\run.bat`（无需 args）。
 需要该 python 里装有 `mcp` 包（已装）；`wc3files` 也复用它。
 
-## 工具一览（15 个）
+## 工具一览（17 个）
 
 | 工具 | 作用 |
 |---|---|
-| `viewer_status()` | 总状态：解包文件数、CASC、**窗口是否在运行 + 端口** |
+| `viewer_status()` | 总状态：库文件数、CASC、**窗口是否在运行 + 端口** |
+| `describe_library()` | **整库结构地图**：根含义、一级目录计数、种族/类型分布、路径约定、示例（先看这个） |
+| `resolve_path(path)` | **路径容错解析**：大小写 / 缺 `War3.w3mod/` 前缀 / 反斜杠 / 没扩展名 / 后缀 → 真实候选 |
 | `list_folders(path="")` | 列子文件夹（逐级浏览，例 `list_folders("War3.w3mod/Units")`） |
 | `list_files(path="")` | 列文件夹里的文件（name / size / kind: model/text/image/audio/video/other） |
-| `search_files(query, kind="", limit=50)` | 按文件名搜（例：`search_files("grunt", kind="model")`） |
+| `search_files(query, kind="", limit=50, root="sd")` | 按文件名搜；`root`: `sd`(默认) / `hd` / `de` / `all`；同名多套（SD/_HD/_DE/_Teen）自动折叠成一条，`variants` 给出套数 |
 | `file_info(path)` | 属性：绝对路径、大小、修改时间、类型 |
 | `read_text(path, max_chars=200000)` | 读文本文件（txt/slk/fdf/j/lua/ai/json …） |
 | `get_image(path)` | 把 dds/blp/tga/png 转成图片返回（LLM 能直接“看”贴图） |
@@ -47,10 +49,16 @@ C:\Users\25654\Desktop\CASC\mcp\
 | `viewer_set_animation(name_or_index)` | 切动画：`"Walk"` / `"Attack"` / `0` / `1` … |
 | `viewer_command(command)` | `play` `pause` `reset` `close_preview` `skeleton on\|off` `rotate on\|off` `speed 0.5` |
 
-所有 `path` 参数都接受三种写法：
-`War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx`（相对）、
+所有 `path` 参数都做了**容错解析**（内部先 exact → 补 `War3.w3mod/` → 大小写不敏感 → 后缀 → 文件名模糊），
+所以这些都行：
+`War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx`、
 `War3.w3mod:Units/Undead/Acolyte/Acolyte.mdx`（CASC 原样）、
-或旧的绝对路径（`…\extracted\…`，会自动去掉前缀）。
+`units\undead\acolyte\acolyte.mdx`、甚至 `acolyte`。不确定时调 `resolve_path(path)` 看候选列表。
+
+> **结构地图**：见 `mcp/library.md`（`python mcp/gen_library_md.py` 重新生成）或直接调 `describe_library()`。
+> 速记：根 `War3.w3mod` = SD 经典（默认）/ `_HD.w3mod` = 高清 / `_DE.w3mod` `_Locales` = 本地化 / `x86_64` = 程序文件；
+> 单位在 `Units/<Race>/<Name>/<name>.mdx`，`Units` 下有 Human Orc NightElf Undead Creeps Critters Demon Naga Other；
+> 类型：.mdx 模型 / .dds .blp .tga 贴图 / .ogg .mp3 .flac 音频 / .slk .txt 数据表 / .pkb 粒子包。
 
 > 数据是**直接读 CASC** 的（不再有 extracted 文件夹）：文件列表 175,345 条来自 `CascStorage.files()`，
 > 读取时按需 BLTE 解码。安装目录取自 `casc_unpacker.json`，窗口里也能「切换魔兽争霸目录…」。
@@ -58,7 +66,9 @@ C:\Users\25654\Desktop\CASC\mcp\
 ## 典型流程
 
 ```
-search_files("acolyte", kind="model")        → ['War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx', ...]
+describe_library()                            # 先看整库地图
+search_files("acolyte", kind="model")         # → [{'rel': 'War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx', 'variants': 4}, ...]
+resolve_path("units\\undead\\acolyte")        # 容错：→ War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx
 open_in_viewer("War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx")   # 起窗口并显示 3D
 viewer_set_animation("Walk")                                     # 切到行走
 viewer_command("speed 0.5")                                      # 慢放

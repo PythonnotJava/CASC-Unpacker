@@ -59,6 +59,118 @@ def _bytes(rel: str) -> bytes:
     return vs.read_bytes(rel)
 
 
+# ---------------------------------------------------------- path resolving
+_lower_map = None
+
+
+def _lower_index():
+    """lower-case path -> real path (built once over all ~175k entries)."""
+    global _lower_map
+    if _lower_map is None:
+        m = {}
+        for k in vs._entries:
+            m.setdefault(k.lower(), k)
+        _lower_map = m
+    return _lower_map
+
+
+_LOCALE_MARKS = ("_de.w3mod", "_fr.w3mod", "_es.w3mod", "_ru.w3mod", "_it.w3mod", "_pl.w3mod",
+                 "_cz.w3mod", "_ko.w3mod", "_zh.w3mod", "_zhcn.w3mod", "_locales")
+
+
+def _variant(rel: str) -> str:
+    """'sd' (经典 War3.w3mod) | 'hd' (_HD.w3mod) | 'locale' (本地化)"""
+    for part in rel.split("/")[1:]:
+        low = part.lower()
+        if low in ("_hd.w3mod", "_teen.w3mod"):
+            return "hd"
+        if low in _LOCALE_MARKS or low.endswith(".w3mod"):
+            return "locale"
+    return "sd"
+
+
+def _score(rel: str) -> float:
+    """Lower = better candidate: SD first, short path, Units first, .mdx first."""
+    low = rel.lower()
+    v = _variant(rel)
+    s = 0.0 if v == "sd" else (30.0 if v == "hd" else 60.0)
+    s += len(rel) / 50.0
+    if "/units/" in low:
+        s -= 10
+    if low.endswith(".mdx"):
+        s -= 3
+    return s
+
+
+def _clean_path(path: str) -> str:
+    p = (path or "").strip().replace("\\", "/").strip("/")
+    low = p.lower()
+    i = low.find("/extracted/")
+    if low.startswith("extracted/"):
+        p = p[len("extracted/"):]
+    elif i >= 0:
+        p = p[i + len("/extracted/"):]
+    if len(p) > 1 and p[1] == ":" and p[0].isalpha():
+        pass                                   # Windows drive path: leave it
+    elif ":" in p:                             # CASC style 'War3.w3mod:Units/…'
+        p = p.replace(":", "/")
+    parts = [x for x in p.split("/") if x and x not in (".", "..")]
+    return "/".join(parts)
+
+
+def _resolve_candidates(path: str, limit: int = 20):
+    """Best-effort candidates for any spelling of a path
+    (case-insensitive, missing 'War3.w3mod/' prefix, back slashes, no extension, suffix)."""
+    p = _clean_path(path)
+    if not p:
+        return []
+    ents = vs._entries
+    lower = _lower_index()
+    out, seen = [], set()
+
+    def add(rel):
+        if rel and rel not in seen:
+            seen.add(rel)
+            out.append(rel)
+
+    pl = p.lower()
+    for q in (p, "War3.w3mod/" + p, pl, "war3.w3mod/" + pl):
+        if q in ents:
+            add(q)
+        r = lower.get(q)
+        if r:
+            add(r)
+    if out:
+        return sorted(out, key=_score)[:limit]
+
+    tails = [pl, "war3.w3mod/" + pl]
+    if "." not in pl.rsplit("/", 1)[-1]:
+        tails += [t + ".mdx" for t in tails] + [t + ".dds" for t in tails]
+    hits = []
+    for lk, rel in lower.items():
+        for t in tails:
+            if lk.endswith("/" + t):
+                hits.append(rel)
+                break
+    if hits:
+        return sorted(hits, key=_score)[:limit]
+
+    stem = pl.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if len(stem) >= 3:
+        hits = [rel for lk, rel in lower.items() if stem in lk.rsplit("/", 1)[-1]]
+        return sorted(hits, key=_score)[:limit]
+    return []
+
+
+def resolve(path: str) -> str:
+    """First candidate, or the bare normalised path when nothing matches."""
+    r = _rel(path)
+    if not r or r in vs._entries or r in vs._dirset:
+        return r
+    cands = _resolve_candidates(path)
+    return cands[0] if cands else r
+
+
 def _viewer_port():
     """Port of a running CASC Unpacker (it writes %TEMP%\\casc_unpacker_port.txt), or None."""
     try:
@@ -115,41 +227,61 @@ def _server_icon():
 server = MCPServer(
     "casc-unpacker",
     title="CASC Unpacker",
-    version="1.0",
+    version="1.1",
     instructions=(
-        "Warcraft III（重制版）资源库与 MDX 预览器的工具集。\n"
-        "文件都在解包目录 extracted/ 下，路径形如 'War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx'。\n"
-        "常用流程：\n"
-        "  1) list_folders / search_files 找文件（例：search_files('grunt', kind='model')）\n"
-        "  2) viewer_show(path) 让正在运行的 CASC Unpacker 显示它（.mdx→3D，文本/图片/音频/视频按类型预览）\n"
-        "  3) viewer_set_animation('Walk') 切动画；viewer_command('play'|'pause'|'speed 0.5'|'reset'|'skeleton on') 控制\n"
-        "  4) model_info(path) 看模型结构（序列/骨骼/几何体/贴图）\n"
+        "Warcraft III（重制版）资源库 + MDX 预览器（CASC Unpacker）的工具集。数据直读本机 CASC，没有解包目录。\n"
+        "【结构速记】\n"
+        "  根 = War3.w3mod（SD 经典美术，默认用这个）+ x86_64（程序 exe/dll，无关）。\n"
+        "  War3.w3mod 下：Units/<种族>/<名字>/<名字>.mdx（Human、Orc、NightElf、Undead、Creeps、Critters、Demon、Naga、Other），\n"
+        "  Buildings/、Doodads/、Objects/Spawnmodels/（血花/特效）、Textures/ 与 ReplaceableTextures/（贴图）、\n"
+        "  Sound/ 与 _Locales/（语音/本地化）、_HD.w3mod/（重制高清，目录同构）、_DE.w3mod/（德语）。\n"
+        "  类型：.mdx 模型 / .dds .blp .tga 贴图 / .ogg .mp3 .flac 音频 / .slk .txt 数据表 / .pkb 粒子包。\n"
+        "  同一个东西常有 SD / _HD / _DE / _Teen 多套同名 —— search_files 默认只搜 SD 且同名折叠。\n"
+        "【常用流程】\n"
+        "  0) describe_library() 先看整库地图（根/目录/类型/示例）；不确定路径写法用 resolve_path('units\\\\undead\\\\acolyte\\\\acolyte.mdx')\n"
+        "  1) search_files('grunt', kind='model') 找文件；list_folders/list_files 逐级看\n"
+        "  2) viewer_show(path) 让运行中的 CASC Unpacker 显示它（open_in_viewer() 可先启动）\n"
+        "  3) viewer_set_animation('Walk')；viewer_command('play'|'pause'|'speed 0.5'|'reset'|'skeleton on')\n"
+        "  4) model_info(path) 看模型结构；get_image(path) 看贴图；read_text(path) 读文本\n"
         "  5) convert_to_gltf(path) 导出 glTF 文件夹（.gltf + .bin + textures/*.png）\n"
-        "如果 viewer_status() 显示 viewer_running=false，可先 open_in_viewer() 启动窗口。\n"
-        "所有 path 参数都接受相对路径（'War3.w3mod/...'）、带冒号的 CASC 路径或完整绝对路径。"
+        "所有 path 参数都做了容错（大小写、缺 War3.w3mod/ 前缀、反斜杠、无扩展名），也可先用 resolve_path() 看候选。"
     ),
     icons=_server_icon(),
 )
 
 
+_booted = False
+
+
+def _ensure_data():
+    """First call: open CASC (path from casc_unpacker.json, else the known candidates)."""
+    global _booted
+    if not _booted:
+        _booted = True
+        try:
+            cfg = vs.load_config()
+            inst = cfg.get("install")
+            if inst and os.path.isfile(os.path.join(inst, ".build.info")):
+                vs.set_install(inst)
+        except Exception:  # noqa: BLE001
+            pass
+    vs._ensure_ready()
+
+
 # ---------------------------------------------------------------- discovery
 @server.tool()
 def viewer_status() -> dict:
-    """总状态：解包目录文件数、CASC 是否可用、CASC Unpacker 是否在运行（及端口）。"""
+    """总状态：库文件数、CASC 是否可用、CASC Unpacker 窗口是否在运行（及端口）。"""
     port = _viewer_port()
-    if not core.casc_ready:
-        try:
-            core.open_casc()
-        except Exception:  # noqa: BLE001
-            pass
+    _ensure_data()
     try:
-        count = len(vs._file_list())
+        count = len(vs._entries)
     except Exception:  # noqa: BLE001
         count = 0
     return {
         "viewer_running": bool(port),
         "port": port,
-        "extracted_folder": EXTRACTED,
+        "install": core.install_path,
         "file_count": count,
         "casc_available": bool(core.casc_ready),
         "exports_folder": EXPORTS,
@@ -157,33 +289,140 @@ def viewer_status() -> dict:
 
 
 @server.tool()
+def describe_library() -> dict:
+    """整库结构地图：根目录含义、一级目录计数、种族/类型分布、路径约定、示例。先看这个再搜索。"""
+    _ensure_data()
+    ents = vs._entries
+    roots, sub, races, exts = {}, {}, {}, {}
+    for k in ents:
+        parts = k.split("/")
+        roots[parts[0]] = roots.get(parts[0], 0) + 1
+        exts[os.path.splitext(parts[-1])[1].lower()] = \
+            exts.get(os.path.splitext(parts[-1])[1].lower(), 0) + 1
+        if parts[0] == "War3.w3mod" and len(parts) > 2:
+            sub[parts[1]] = sub.get(parts[1], 0) + 1
+        if len(parts) > 3 and parts[0] == "War3.w3mod" and parts[1] == "Units":
+            races[parts[2]] = races.get(parts[2], 0) + 1
+    examples = [p for p in (
+        "War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx",
+        "War3.w3mod/Units/Human/Footman/Footman.mdx",
+        "War3.w3mod/Units/Human/Knight/Knight.mdx",
+        "War3.w3mod/Units/Orc/Grunt/grunt.mdx",
+        "War3.w3mod/Buildings/Human/TownHall/TownHall.mdx",
+        "War3.w3mod/Doodads/…",
+    ) if p in ents or "…" in p]
+    return {
+        "total": len(ents),
+        "roots": roots,
+        "root_hint": {
+            "War3.w3mod": "SD 经典美术 + 数据（默认用这个）",
+            "x86_64": "程序 exe/dll（与模型无关）",
+        },
+        "war3_children_top": dict(sorted(sub.items(), key=lambda x: -x[1])[:20]),
+        "variants": {
+            "_HD.w3mod": "重制高清（内部目录同构，如 _HD.w3mod/Units/Orc/Grunt/grunt.mdx）",
+            "_DE.w3mod": "德语本地化资源", "_Locales": "多语言音频/文本",
+            "_Teen.w3mod": "青少年版（在 _HD.w3mod 下）", "_Deprecated.w3mod": "旧版弃用资源",
+        },
+        "units_races": dict(sorted(races.items(), key=lambda x: -x[1])),
+        "ext_top": {k: v for k, v in sorted(exts.items(), key=lambda x: -x[1])[:15] if k},
+        "kind_legend": {
+            "model": ".mdx", "image": ".dds .blp .tga .png .jpg",
+            "audio": ".ogg .mp3 .flac .wav", "video": ".mp4 .webm .avi …",
+            "text": ".txt .slk .fdf .j .lua .ai .json .xml …",
+        },
+        "path_patterns": [
+            "单位: War3.w3mod/Units/<Race>/<Name>/<name>.mdx（Race: Human Orc NightElf Undead Creeps Critters Demon Naga Other）",
+            "建筑: War3.w3mod/Buildings/<Race>/<Name>/<name>.mdx",
+            "装饰/地形: War3.w3mod/Doodads/…、War3.w3mod/Environment/…",
+            "血花/生成特效: War3.w3mod/Objects/Spawnmodels/<Race>/<Type>/<name>.mdx",
+            "贴图: War3.w3mod/Textures/<name>.dds、War3.w3mod/ReplaceableTextures/…",
+            "语音: War3.w3mod/Units/<Race>/<Name>/*.ogg；多语言在 War3.w3mod/_Locales/…",
+            "数据表: War3.w3mod/Units/*.slk / *.txt（unitdata.slk 等）",
+        ],
+        "examples": examples,
+        "tips": [
+            "search_files('grunt', kind='model') → 默认只搜 SD、同名折叠（variants 给其它版本）",
+            "要高清: search_files('grunt', kind='model', root='hd')；全库: root='all'",
+            "不确定路径写法: resolve_path('units\\\\undead\\\\acolyte\\\\acolyte.mdx') 或 resolve_path('acolyte')",
+            "看结构: model_info(path)；看贴图: get_image(path)；导出: convert_to_gltf(path)；显示: viewer_show(path)",
+        ],
+    }
+
+
+@server.tool()
+def resolve_path(path: str, limit: int = 10) -> dict:
+    """把随便写法的路径解析成 CASC 里的真实路径（大小写不敏感 / 自动补 War3.w3mod/ / 反斜杠 / 无扩展名 / 后缀匹配）。
+    返回 {ok, path, candidates}。"""
+    _ensure_data()
+    r = _rel(path)
+    if r in vs._entries or r in vs._dirset:
+        return {"ok": True, "path": r, "candidates": [r]}
+    cands = _resolve_candidates(path, limit)
+    return {"ok": bool(cands), "path": cands[0] if cands else None, "candidates": cands}
+
+
+@server.tool()
 def list_folders(path: str = "") -> dict:
     """列出某个文件夹下的子文件夹（逐级浏览）。path 为空表示根目录。"""
-    j = vs.tree_list(_rel(path))
+    _ensure_data()
+    j = vs.tree_list(resolve(path))
     return {"path": j["path"], "folders": j["dirs"]}
 
 
 @server.tool()
 def list_files(path: str = "") -> dict:
     """列出某个文件夹下的文件：name / size / ext / kind（model|text|image|audio|video|other）。"""
-    j = vs.tree_list(_rel(path))
+    _ensure_data()
+    j = vs.tree_list(resolve(path))
     return {"path": j["path"], "files": j["files"]}
 
 
 @server.tool()
-def search_files(query: str, kind: str = "", limit: int = 50) -> dict:
-    """按文件名子串搜索全部已解包文件（如 'grunt'、'footman.mdx'、'acolyte'）。
-    kind 可选过滤：model / text / image / audio / video / other。"""
-    items = vs.find_files(query, 400 if kind else limit)
-    if kind:
-        items = [i for i in items if i.get("kind") == kind][:limit]
-    return {"query": query, "kind": kind or None, "count": len(items), "items": items}
+def search_files(query: str, kind: str = "", limit: int = 50, root: str = "sd") -> dict:
+    """按文件名子串搜索（如 'grunt'、'footman.mdx'、'acolyte'）。
+    kind: model / text / image / audio / video / other
+    root: sd（默认，War3.w3mod 经典）| hd（_HD.w3mod 高清）| de（本地化）| all（全部）
+    同名多套（SD/_HD/_DE/_Teen）会自动折叠成一条，variants 给出套数。"""
+    _ensure_data()
+    q = (query or "").lower().strip()
+    if not q:
+        return {"query": query, "count": 0, "items": []}
+    root = (root or "sd").lower()
+    groups = {}
+    for rel in vs._entries:
+        low = rel.lower()
+        if q not in low:
+            continue
+        if root in ("sd", "hd", "de", "locale"):
+            v = _variant(rel)
+            if root == "sd" and v != "sd":
+                continue
+            if root == "hd" and v != "hd":
+                continue
+            if root in ("de", "locale") and v != "locale":
+                continue
+        ext = os.path.splitext(rel)[1].lower()
+        k = vs.KIND_BY_EXT.get(ext, "other")
+        if kind and k != kind:
+            continue
+        groups.setdefault(low.rsplit("/", 1)[-1], []).append((rel, k, ext))
+    items = []
+    for base, rels in groups.items():
+        rels.sort(key=lambda t: _score(t[0]))
+        rel, k, ext = rels[0]
+        items.append({"rel": rel, "name": base, "ext": ext, "kind": k,
+                      "size": vs._size_of(vs._entries[rel]), "variants": len(rels)})
+    items.sort(key=lambda it: (it["ext"] != ".mdx", _score(it["rel"])))
+    items = items[:limit]
+    return {"query": query, "kind": kind or None, "root": root, "count": len(items), "items": items}
 
 
 @server.tool()
 def file_info(path: str) -> dict:
     """文件/文件夹属性：完整路径、大小（字节）、修改时间、扩展名、kind。"""
-    info = vs.file_info(_rel(path))
+    _ensure_data()
+    info = vs.file_info(resolve(path))
     info["mtime_str"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(info["mtime"]))
     if info.get("dir") is False:
         info["size_human"] = _human(info["size"])
@@ -202,7 +441,8 @@ def _human(n):
 @server.tool()
 def read_text(path: str, max_chars: int = 200000) -> dict:
     """读取文本类文件（.txt .slk .fdf .j .lua .ai .json .xml ...）的内容。"""
-    rel = _rel(path)
+    _ensure_data()
+    rel = resolve(path)
     j = vs.read_text(rel)
     text = j["text"][:max_chars]
     return {"path": rel, "encoding": j["encoding"], "chars": len(text),
@@ -212,7 +452,8 @@ def read_text(path: str, max_chars: int = 200000) -> dict:
 @server.tool()
 def get_image(path: str):
     """把图片文件（.dds/.blp/.tga/.png/.jpg）作为图像返回，LLM 可以直接“看”。"""
-    rel = _rel(path)
+    _ensure_data()
+    rel = resolve(path)
     data = _bytes(rel)
     mime, body = vs.image_response(data)
     if mime not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
@@ -226,7 +467,8 @@ def get_image(path: str):
 @server.tool()
 def model_info(path: str) -> dict:
     """解析 MDX 模型结构：名称、版本、动画序列、骨骼/挂点、几何体（保留/丢弃）、贴图、三角面数。"""
-    rel = _rel(path)
+    _ensure_data()
+    rel = resolve(path)
     data = _bytes(rel)
     m = mdl.ModelFile()
     m.read(data)
@@ -257,7 +499,8 @@ def model_info(path: str) -> dict:
 def convert_to_gltf(path: str, out_dir: str = "") -> dict:
     """把 .mdx 转成 glTF 文件夹（<名字>.gltf + <名字>.bin + textures/*.png）。
     out_dir 默认 CASC\\exports；返回写入的文件夹与转换报告。"""
-    rel = _rel(path)
+    _ensure_data()
+    rel = resolve(path)
     data = _bytes(rel)
     name = os.path.splitext(os.path.basename(rel))[0]
     glb, report = core.convert(data, os.path.basename(rel))
@@ -271,7 +514,8 @@ def convert_to_gltf(path: str, out_dir: str = "") -> dict:
 @server.tool()
 def export_file(path: str, dest_dir: str = "") -> dict:
     """把文件原样复制到目标文件夹（默认 CASC\\exports）；返回复制后的路径。"""
-    rel = _rel(path)
+    _ensure_data()
+    rel = resolve(path)
     data = _bytes(rel)
     dest_root = dest_dir or EXPORTS
     os.makedirs(dest_root, exist_ok=True)
@@ -285,7 +529,7 @@ def export_file(path: str, dest_dir: str = "") -> dict:
 @server.tool()
 def open_in_viewer(path: str = "", wait: bool = True) -> dict:
     """启动 CASC Unpacker（若已运行则复用）；给了 path 就立刻显示它（.mdx 走 3D，其它按类型预览）。"""
-    rel = _rel(path) if path else ""
+    rel = resolve(path) if path else ""
     port = _viewer_port()
     started = False
     if not port:
@@ -307,13 +551,15 @@ def open_in_viewer(path: str = "", wait: bool = True) -> dict:
 @server.tool()
 def viewer_show(path: str) -> dict:
     """让正在运行的 CASC Unpacker 立刻显示/预览某个文件（.mdx → 3D；文本/图片/音频/视频 → 预览面板）。"""
-    return _remote({"action": "show", "path": _rel(path)})
+    _ensure_data()
+    return _remote({"action": "show", "path": resolve(path)})
 
 
 @server.tool()
 def viewer_open_folder(path: str = "") -> dict:
     """让 CASC Unpacker 的中间文件列表切到某个文件夹（对应左栏点击）。"""
-    return _remote({"action": "folder", "path": _rel(path)})
+    _ensure_data()
+    return _remote({"action": "folder", "path": resolve(path)})
 
 
 @server.tool()

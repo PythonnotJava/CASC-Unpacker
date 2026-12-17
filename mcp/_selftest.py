@@ -48,6 +48,11 @@ print("TOOLS:", names)
 
 calls = [
     ("viewer_status", {}),
+    ("describe_library", {}),
+    ("resolve_path", {"path": "units\\undead\\acolyte\\acolyte.mdx"}),
+    ("resolve_path", {"path": "acolyte"}),
+    ("search_files", {"query": "grunt", "kind": "model", "limit": 3}),
+    ("search_files", {"query": "grunt", "kind": "model", "limit": 2, "root": "hd"}),
     ("search_files", {"query": "acolyte.mdx", "kind": "model", "limit": 3}),
     ("list_files", {"path": "War3.w3mod/Units/Undead/Acolyte"}),
     ("model_info", {"path": "War3.w3mod/Units/Undead/Acolyte/Acolyte.mdx"}),

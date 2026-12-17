@@ -85,7 +85,14 @@ cd C:\Users\25654\Desktop\CASC
 
 `mcp\server.py`（名字 **casc-unpacker**）复用同一套代码：浏览/搜索 CASC、读文本/贴图、
 解析 MDX、**导出 glTF 文件夹**，并实时操控窗口（显示文件 / 切动画 / 播放暂停…）。
-配置与 15 个工具说明见 **`mcp\README.md`**。
+共 **17 个工具**；给不认识这个库的 Agent 准备了：
+
+- `describe_library()` —— 整库结构地图（根含义 / 一级目录计数 / 种族 / 类型图例 / 路径约定 / 示例）
+- `resolve_path(path)` —— 容错解析（大小写、缺 `War3.w3mod/` 前缀、反斜杠、无扩展名、后缀）
+- `search_files(query, kind, root="sd")` —— 默认只搜 SD 经典并把同名多套（SD/_HD/_DE/_Teen）折叠成一条
+- `mcp\library.md` —— 结构地图的快照文档（`python mcp\gen_library_md.py` 可重新生成）
+
+配置与工具说明见 **`mcp\README.md`**。
 
 ## 6. 已知限制
 
