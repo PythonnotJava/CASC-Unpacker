@@ -3,8 +3,6 @@
 `C:\Users\25654\Desktop\CASC\CASC Unpacker.exe`（桌面快捷方式 `CASC Unpacker`）
 单文件 Windows 程序，**直接读本机的 Warcraft III 重制版 CASC 仓库**，不解包到磁盘。
 
-![preview](preview.png)
-
 ---
 
 ## 1. 第一次运行：选择魔兽争霸目录
