@@ -4,7 +4,7 @@
 并**实时操作正在运行的 CASC Unpacker 窗口**（显示模型 / 切动画 / 播放暂停 …）。
 
 ```
-C:\Users\25654\Desktop\CASC\mcp\
+CASC\mcp\
   server.py         MCP 服务器（stdio，15 个工具）
   _selftest.py      自测：起 server 走一遍 initialize / tools/list / tools/call
   run.bat           用当前 python 启动 server.py（供 MCP 客户端配置用）
@@ -17,14 +17,14 @@ C:\Users\25654\Desktop\CASC\mcp\
 {
   "mcpServers": {
     "casc-unpacker": {
-      "command": "C:\\Users\\25654\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\python\\python.exe",
-      "args": ["C:\\Users\\25654\\Desktop\\CASC\\mcp\\server.py"]
+      "command": "python.exe",
+      "args": ["mcp\\server.py"]
     }
   }
 }
 ```
 
-或者 `command`: `C:\\Users\\25654\\Desktop\\CASC\\mcp\\run.bat`（无需 args）。
+或者 `command`: `mcp\\run.bat`（无需 args）。
 需要该 python 里装有 `mcp` 包（已装）；`wc3files` 也复用它。
 
 ## 工具一览（17 个）
@@ -100,6 +100,6 @@ GET  /api/remote/poll     GET /api/health
 ## 自测
 
 ```powershell
-$py = "C:\Users\25654\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-& $py C:\Users\25654\Desktop\CASC\mcp\_selftest.py
+$py = "python.exe"
+& $py mcp\_selftest.py
 ```

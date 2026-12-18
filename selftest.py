@@ -37,11 +37,6 @@ def main():
     print("convert_casc:", st, len(body), body[:4])
     print("  report:", urllib.parse.unquote(hdr.get("X-Report", ""))[:400])
 
-    # drag/drop path: raw bytes to /api/convert
-    mdx = open(r"C:\Users\25654\Desktop\GltfModel\wc3\extracted\Acolyte.mdx", "rb").read()
-    st, body, hdr = call(base + "/api/convert?name=Acolyte.mdx", mdx)
-    print("convert bytes:", st, len(body), body[:4])
-
     # texture upload
     st, body, _ = call(base + "/api/texture?name=Acolyte.blp", b"hello")
     print("texture:", st, body[:80])

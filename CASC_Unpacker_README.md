@@ -1,6 +1,6 @@
 # CASC Unpacker — Warcraft III 资源浏览 / MDX 预览 / glTF 导出
 
-`C:\Users\25654\Desktop\CASC\CASC Unpacker.exe`（桌面快捷方式 `CASC Unpacker`）
+`CASC\CASC Unpacker.exe`（桌面快捷方式 `CASC Unpacker`）
 单文件 Windows 程序，**直接读本机的 Warcraft III 重制版 CASC 仓库**，不解包到磁盘。
 
 ---
@@ -73,8 +73,8 @@ HTTP 接口（窗口运行时 `http://127.0.0.1:<port>`，端口在 `%TEMP%\casc
 ### 重新打包
 
 ```powershell
-$py = "C:\Users\25654\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe"
-cd C:\Users\25654\Desktop\CASC
+$py = "python.exe"
+cd CASC
 & $py -m PyInstaller --noconfirm --clean --onefile --windowed --name "CASC Unpacker" ^
     --icon assets\app.ico --add-data "web;web" --add-data "assets\app.ico;assets" ^
     --collect-all wc3files --collect-all webview ^

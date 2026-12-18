@@ -1,9 +1,9 @@
 """MCP server for CASC Unpacker — lets an LLM browse and drive the Warcraft III asset library.
 
-    python C:\\Users\\25654\\Desktop\\CASC\\mcp\\server.py        # stdio transport (MCP)
+    python mcp\\server.py        # stdio transport (MCP)
 
 It talks to the same data as the desktop viewer:
-  * the extracted CASC folder  (C:\\Users\\25654\\Desktop\\CASC\\extracted)
+  * the extracted CASC folder  (CASC\\extracted)
   * MDX parsing / glTF export  (wc3files + gltf_export, same code as the viewer)
   * the running CASC Unpacker window, through /api/remote (show a file, switch animation …)
 """
